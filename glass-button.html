@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liquid Glass Button</title>
+<style>
+/* ===== Демо-фон (на свой сайт не переносить) ===== */
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;
+  font:600 16px system-ui,sans-serif;color:#fff;
+  background:
+    radial-gradient(circle at 20% 30%,#ff7a59 0 18%,transparent 19%),
+    radial-gradient(circle at 80% 65%,#35d0ba 0 22%,transparent 23%),
+    repeating-linear-gradient(45deg,#2b2d6e 0 18px,#6a4cc2 18px 36px);}
+
+/* ===== СТИЛИ КНОПКИ ===== */
+.lg{
+  --tint:rgba(255,255,255,.08);
+  position:relative;border:0;border-radius:999px;padding:0 32px;height:56px;
+  font:inherit;color:#fff;cursor:pointer;background:var(--tint);
+  text-shadow:0 1px 4px rgba(0,0,0,.4);
+  -webkit-backdrop-filter:blur(8px) saturate(1.6);
+  backdrop-filter:blur(8px) saturate(1.6);
+  box-shadow:
+    inset 1px 1px 1px rgba(255,255,255,.65),
+    inset -1px -1px 1px rgba(255,255,255,.35),
+    inset 0 0 14px rgba(255,255,255,.18),
+    0 8px 28px rgba(0,0,0,.28);
+  touch-action:none;user-select:none;-webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent; /* убирает синий прямоугольник при тапе */
+  -webkit-touch-callout:none;
+}
+.lg::after{ /* блик под курсором */
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .45s ease-out;
+  background:radial-gradient(90px circle at var(--x,50%) var(--y,50%),rgba(255,255,255,.35),transparent 70%);
+}
+@media (hover:hover){.lg:hover::after{opacity:1}}
+.lg:active::after{opacity:1;transition-duration:.12s}
+.lg:focus:not(:focus-visible){outline:none}
+.lg:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.lg.blue{--tint:rgba(14,140,230,.55)}
+</style>
+</head>
+<body>
+
+<button class="lg">Начать</button>
+<button class="lg blue">Сохранить</button>
+<small>Потяните кнопку и отпустите</small>
+
+<!-- ===== СКРИПТ КНОПКИ ===== -->
+<script>
+(() => {
+  // Настоящее преломление фона поддерживают только браузеры на Chromium.
+  // В остальных остаётся матовое стекло из CSS.
+  const refract = /Chrome\//.test(navigator.userAgent);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const NS = 'http://www.w3.org/2000/svg';
+  let svg;
+
+  // Карта смещения: красный канал сдвигает по X, зелёный по Y, только у кромки
+  function makeMap(w, h, r) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d'), img = ctx.createImageData(w, h);
+    const bezel = Math.min(r, 22);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const px = x + .5 - w / 2, py = y + .5 - h / 2;
+      const qx = Math.abs(px) - (w / 2 - r), qy = Math.abs(py) - (h / 2 - r);
+      const ox = Math.max(qx, 0), oy = Math.max(qy, 0), len = Math.hypot(ox, oy);
+      const dist = len + Math.min(Math.max(qx, qy), 0) - r;
+      let nx = 0, ny = 0;
+      if (len > 0) { nx = ox / len; ny = oy / len; }
+      else if (qx > qy) nx = 1; else ny = 1;
+      const t = Math.min(Math.max(1 + dist / bezel, 0), 1), k = t * t;
+      const i = (y * w + x) * 4;
+      img.data[i]     = 128 - Math.sign(px) * nx * k * 127;
+      img.data[i + 1] = 128 - Math.sign(py) * ny * k * 127;
+      img.data[i + 2] = 128;
+      img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return c.toDataURL();
+  }
+
+  function el(name, attrs, parent) {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    parent.appendChild(e);
+    return e;
+  }
+
+  function glass(btn, n) {
+    if (!svg) {
+      svg = el('svg', {width: 0, height: 0, 'aria-hidden': 'true', style: 'position:absolute'}, document.body);
+    }
+    const id = 'lg-filter-' + n;
+    const f = el('filter', {id, x: 0, y: 0, filterUnits: 'userSpaceOnUse', 'color-interpolation-filters': 'sRGB'}, svg);
+
+    new ResizeObserver(() => {
+      const w = btn.offsetWidth, h = btn.offsetHeight;
+      if (!w || !h) return;
+      const r = Math.min(parseFloat(getComputedStyle(btn).borderTopLeftRadius) || 0, w / 2, h / 2);
+      f.replaceChildren();
+      f.setAttribute('width', w); f.setAttribute('height', h);
+      el('feImage', {href: makeMap(w, h, r), x: 0, y: 0, width: w, height: h, result: 'map'}, f);
+      // Три канала с разной силой дают радужную кромку (дисперсию)
+      [[40, '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0', 'r'],
+       [36, '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0', 'g'],
+       [32, '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0', 'b']].forEach(([scale, row, ch]) => {
+        el('feDisplacementMap', {in: 'SourceGraphic', in2: 'map', scale, xChannelSelector: 'R', yChannelSelector: 'G', result: 'd' + ch}, f);
+        el('feColorMatrix', {in: 'd' + ch, type: 'matrix', values: row + '  0 0 0 1 0', result: ch}, f);
+      });
+      el('feBlend', {in: 'r', in2: 'g', mode: 'screen', result: 'rg'}, f);
+      el('feBlend', {in: 'rg', in2: 'b', mode: 'screen'}, f);
+      btn.style.backdropFilter = `url(#${id}) blur(1px) saturate(1.5)`;
+    }).observe(btn);
+  }
+
+  // Пружина: кнопка тянется за пальцем и покачивается при отпускании
+  function pull(btn) {
+    let x = 0, y = 0, vx = 0, vy = 0, tx = 0, ty = 0, sx = 0, sy = 0, down = false, raf = 0, s = 1, vs = 0, t0 = 0, key = false;
+    function step() {
+      vx = (vx + (tx - x) * .18) * .76; x += vx;
+      vy = (vy + (ty - y) * .18) * .76; y += vy;
+      // Своя пружина для нажатия; даже быстрый тап виден не меньше 130 мс
+      const held = down || key || performance.now() - t0 < 130;
+      vs = (vs + ((held ? 1.07 : 1) - s) * .14) * .74; s += vs;
+      const ax = Math.abs(x) / 90, ay = Math.abs(y) / 90;
+      btn.style.transform = `translate(${x}px,${y}px) scale(${s + ax - ay / 2},${s + ay - ax / 2})`;
+      if (held || Math.abs(vs) + Math.abs(s - 1) > .001 || Math.abs(vx) + Math.abs(vy) + Math.abs(x) + Math.abs(y) > .05) raf = requestAnimationFrame(step);
+      else { raf = 0; s = 1; vs = 0; btn.style.transform = ''; }
+    }
+    const run = () => { if (!raf) raf = requestAnimationFrame(step); };
+    btn.addEventListener('pointerdown', e => {
+      down = true; t0 = performance.now(); sx = e.clientX; sy = e.clientY; btn.setPointerCapture(e.pointerId); run();
+    });
+    btn.addEventListener('pointermove', e => {
+      if (!down) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      tx = 14 * Math.tanh(dx / 60); ty = 14 * Math.tanh(dy / 60);
+    });
+    // То же плавное нажатие с клавиатуры
+    btn.addEventListener('keydown', e => {
+      if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { key = true; t0 = performance.now(); run(); }
+    });
+    btn.addEventListener('keyup', () => { key = false; });
+    btn.addEventListener('blur', () => { key = false; });
+    const up = () => { down = false; tx = ty = 0; run(); };
+    // Увели палец с кнопки и отпустили: это отмена, а не нажатие
+    let cancelled = false;
+    btn.addEventListener('pointerdown', () => { cancelled = false; });
+    btn.addEventListener('pointerup', e => {
+      const b = btn.getBoundingClientRect();
+      cancelled = e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom;
+    });
+    btn.addEventListener('click', e => {
+      if (cancelled && e.detail) { e.stopImmediatePropagation(); e.preventDefault(); }
+      cancelled = false;
+    }, true);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('lostpointercapture', up);
+  }
+
+  document.querySelectorAll('.lg').forEach((btn, n) => {
+    btn.addEventListener('pointermove', e => {
+      const b = btn.getBoundingClientRect();
+      btn.style.setProperty('--x', e.clientX - b.left + 'px');
+      btn.style.setProperty('--y', e.clientY - b.top + 'px');
+    });
+    if (refract) glass(btn, n);
+    if (!calm) pull(btn);
+  });
+})();
+</script>
+</body>
+</html>
